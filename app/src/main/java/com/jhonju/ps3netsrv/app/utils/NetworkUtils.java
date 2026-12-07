@@ -14,23 +14,38 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InterfaceAddress;
 import java.net.NetworkInterface;
+import java.net.SocketException;
 import java.util.Enumeration;
 
 public class NetworkUtils {
 
   public static String getIPAddress(boolean useIPv4) throws Exception {
-    if (!hasLocalTransport()) {
-      return "<NOT ABLE TO GET IP>";
+    String interfaceIp = findInterfaceIPAddress(useIPv4);
+    if (interfaceIp != null) {
+      return interfaceIp;
     }
+    return "<NOT ABLE TO GET IP>";
+  }
 
-    Enumeration<NetworkInterface> networkInterfaces = NetworkInterface.getNetworkInterfaces();
+  public static boolean isConnectedToLocal() {
+    return hasLocalTransport() || hasAnyUpInterfaceAddress();
+  }
 
-    while (networkInterfaces.hasMoreElements()) {
-      NetworkInterface networkInterface = networkInterfaces.nextElement();
-      if (networkInterface.isUp() && !networkInterface.isLoopback()
-          && networkInterface.getInterfaceAddresses().size() > 0) {
+  private static String findInterfaceIPAddress(boolean useIPv4) {
+    try {
+      Enumeration<NetworkInterface> networkInterfaces = NetworkInterface.getNetworkInterfaces();
+      if (networkInterfaces == null) return null;
+
+      while (networkInterfaces.hasMoreElements()) {
+        NetworkInterface networkInterface = networkInterfaces.nextElement();
+        if (!networkInterface.isUp() || networkInterface.isLoopback()) {
+          continue;
+        }
         for (InterfaceAddress address : networkInterface.getInterfaceAddresses()) {
           InetAddress inetAddress = address.getAddress();
+          if (inetAddress == null || inetAddress.isLoopbackAddress()) {
+            continue;
+          }
           if (useIPv4 && inetAddress instanceof Inet4Address) {
             return inetAddress.getHostAddress();
           } else if (!useIPv4 && inetAddress instanceof Inet6Address) {
@@ -38,12 +53,13 @@ public class NetworkUtils {
           }
         }
       }
+    } catch (SocketException ignored) {
     }
-    return "<NOT ABLE TO GET IP>";
+    return null;
   }
 
-  public static boolean isConnectedToLocal() {
-    return hasLocalTransport();
+  private static boolean hasAnyUpInterfaceAddress() {
+    return findInterfaceIPAddress(true) != null || findInterfaceIPAddress(false) != null;
   }
 
   /**
@@ -53,7 +69,9 @@ public class NetworkUtils {
    */
   @SuppressWarnings("deprecation")
   private static boolean hasLocalTransport() {
-    ConnectivityManager cm = (ConnectivityManager) PS3NetSrvApp.getAppContext().getApplicationContext()
+    Context appContext = PS3NetSrvApp.getAppContext();
+    if (appContext == null) return false;
+    ConnectivityManager cm = (ConnectivityManager) appContext.getApplicationContext()
         .getSystemService(Context.CONNECTIVITY_SERVICE);
     if (cm == null) return false;
 

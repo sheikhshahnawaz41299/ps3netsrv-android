@@ -5,22 +5,23 @@ import com.jhonju.ps3netsrv.server.exceptions.PS3NetSrvException;
 import com.jhonju.ps3netsrv.server.utils.FileLogger;
 
 import java.io.IOException;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-import java.util.Collections;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * PS3NetSrvTask handles the main server loop for the ps3netsrv protocol.
- * 
+ *
  * This class is responsible for:
  * - Listening on a specified port for incoming connections
  * - Validating incoming connections based on IP whitelist/blacklist rules
  * - Creating a new ContextHandler for each accepted connection
  * - Properly shutting down the server socket
- * 
+ *
  * @author JCorrêa
  */
 public class PS3NetSrvTask implements Runnable {
@@ -39,7 +40,7 @@ public class PS3NetSrvTask implements Runnable {
 
   /**
    * Checks if the server is currently running.
-   * 
+   *
    * @return true if server is running, false otherwise
    */
   public boolean isRunning() {
@@ -53,7 +54,7 @@ public class PS3NetSrvTask implements Runnable {
 
   /**
    * Constructs a PS3NetSrvTask with the specified configuration.
-   * 
+   *
    * @param port The port to listen on
    * @param folderPaths List of folder paths to serve files from
    * @param maxConnections Maximum number of concurrent connections allowed
@@ -76,18 +77,17 @@ public class PS3NetSrvTask implements Runnable {
   }
 
   private void closeSocket(Socket clientSocket) {
+    if (clientSocket == null) return;
     try {
       clientSocket.close();
     } catch (IOException e) {
       FileLogger.logWarning("Error closing socket", e);
-    } finally {
-      clientSocket = null;
     }
   }
 
   /**
    * Main server loop that accepts and handles incoming client connections.
-   * 
+   *
    * This method:
    * 1. Creates a ServerSocket on the specified port
    * 2. Accepts incoming connections in a loop
@@ -105,12 +105,12 @@ public class PS3NetSrvTask implements Runnable {
         listener = new ServerSocket();
         serverSocket = listener;
         listener.setReuseAddress(true);
-        listener.bind(new java.net.InetSocketAddress(port));
+        listener.bind(new InetSocketAddress(port));
         FileLogger.logInfo("PS3NetSrv server started listening on port: " + port);
         if (onStarted != null) onStarted.run();
       }
 
-      while (isRunning) {
+      while (isRunning && !listener.isClosed()) {
         try {
           Socket clientSocket = listener.accept();
           String hostAddress = clientSocket.getInetAddress().getHostAddress();
@@ -141,9 +141,9 @@ public class PS3NetSrvTask implements Runnable {
             }
           }
         } catch (IOException e) {
-          if (isRunning) {
-            FileLogger.logError("Error accepting client connection", e);
-            exceptionHandler.uncaughtException(null, e);
+          if (isRunning && !listener.isClosed()) {
+            FileLogger.logWarning("Transient error accepting client connection", e);
+            continue;
           }
           break;
         }
@@ -160,12 +160,12 @@ public class PS3NetSrvTask implements Runnable {
 
   /**
    * Determines whether an incoming connection from the specified IP address should be accepted.
-   * 
+   *
    * Logic:
    * - LIST_TYPE_NONE: Accept all connections
    * - LIST_TYPE_ALLOWED: Accept only if IP is in the whitelist
    * - LIST_TYPE_BLOCKED: Accept all except those in the blacklist
-   * 
+   *
    * @param hostAddress The IP address of the incoming connection
    * @return true if connection should be accepted, false if it should be rejected
    */
@@ -173,23 +173,30 @@ public class PS3NetSrvTask implements Runnable {
     if (listType == EListType.LIST_TYPE_NONE) {
       return true;
     }
-    
+
     if (filterAddresses == null || filterAddresses.isEmpty()) {
       return (listType == EListType.LIST_TYPE_BLOCKED);
     }
-    
-    boolean addressExists = filterAddresses.contains(hostAddress);
-    
+
+    String normalizedHost = hostAddress != null ? hostAddress.trim() : "";
+    boolean addressExists = false;
+    for (String entry : filterAddresses) {
+      if (entry != null && entry.trim().equals(normalizedHost)) {
+        addressExists = true;
+        break;
+      }
+    }
+
     if (listType == EListType.LIST_TYPE_ALLOWED) {
       return addressExists;
     }
-    
+
     return !addressExists;
   }
 
   /**
    * Gracefully shuts down the server.
-   * 
+   *
    * This method:
    * 1. Sets isRunning flag to false to stop accepting new connections
    * 2. Closes the server socket

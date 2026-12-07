@@ -77,8 +77,6 @@ public class FirstFragment extends Fragment {
       try {
         if (PS3NetService.isRunning()) {
           PS3NetService.stop(requireContext());
-        } else if (!NetworkUtils.isConnectedToLocal()) {
-          Snackbar.make(button, R.string.connection_disabled, Snackbar.LENGTH_LONG).show();
         } else if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(
             requireContext(), Manifest.permission.POST_NOTIFICATIONS) != PERMISSION_GRANTED) {
           notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
